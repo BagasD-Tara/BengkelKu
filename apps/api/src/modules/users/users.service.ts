@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { AppException } from '../../common/errors/app.exception';
@@ -8,7 +8,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { QueryUserDto } from './dto/query-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
-const USER_SELECT = {
+export const USER_SELECT = {
   id: true,
   name: true,
   email: true,
@@ -19,6 +19,8 @@ const USER_SELECT = {
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(query: QueryUserDto) {
@@ -77,7 +79,7 @@ export class UsersService {
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
 
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         name: dto.name.trim(),
         email,
@@ -86,6 +88,9 @@ export class UsersService {
       },
       select: USER_SELECT,
     });
+
+    this.logger.log(`Akun kasir baru dibuat: ${created.id} (${created.email})`);
+    return created;
   }
 
   async update(id: string, dto: UpdateUserDto, currentUserId: string) {
@@ -120,10 +125,21 @@ export class UsersService {
       data.passwordHash = await bcrypt.hash(dto.password, 10);
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data,
       select: USER_SELECT,
     });
+
+    if (dto.isActive !== undefined) {
+      this.logger.log(
+        `Status pegawai ${id} diubah menjadi isActive=${dto.isActive} oleh ${currentUserId}`,
+      );
+    }
+    if (dto.password !== undefined) {
+      this.logger.log(`Kata sandi pegawai ${id} direset oleh ${currentUserId}`);
+    }
+
+    return updated;
   }
 }

@@ -6,7 +6,7 @@ import { ErrorCode } from '../../common/errors/error-codes';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
 
-const USER_SAFE_SELECT = {
+export const USER_SAFE_SELECT = {
   id: true,
   name: true,
   email: true,
@@ -77,6 +77,14 @@ export class AuthService {
   }
 
   async getProfile(userId: string) {
+    if (!userId) {
+      throw new AppException(
+        ErrorCode.UNAUTHORIZED,
+        'Token tidak ada atau tidak valid',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: USER_SAFE_SELECT,
@@ -87,6 +95,14 @@ export class AuthService {
         ErrorCode.NOT_FOUND,
         'Pengguna tidak ditemukan',
         HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!user.isActive) {
+      throw new AppException(
+        ErrorCode.USER_INACTIVE,
+        'Akun pengguna tidak aktif',
+        HttpStatus.FORBIDDEN,
       );
     }
 

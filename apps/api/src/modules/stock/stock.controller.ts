@@ -14,12 +14,14 @@ import { StockService } from './stock.service';
 export class StockController {
   constructor(private readonly stockService: StockService) {}
 
+  @Roles(Role.OWNER, Role.KASIR)
   @Post('stock-in')
   @ApiOperation({ summary: 'Catat barang masuk (Owner & Kasir)' })
   stockIn(@Body() dto: StockInDto, @CurrentUser('id') userId: string) {
     return this.stockService.stockIn(dto, userId);
   }
 
+  @Roles(Role.OWNER, Role.KASIR)
   @Get('stock-movements')
   @ApiOperation({ summary: 'Riwayat pergerakan stok' })
   findMovements(@Query() query: QueryStockMovementDto) {

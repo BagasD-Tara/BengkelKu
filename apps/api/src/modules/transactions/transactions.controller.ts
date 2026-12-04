@@ -32,6 +32,7 @@ import { TransactionsService } from './transactions.service';
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
+  @Roles(Role.OWNER, Role.KASIR)
   @Post()
   @ApiOperation({ summary: 'Buat transaksi penjualan baru (atomik & idempotent)' })
   @ApiHeader({
@@ -57,12 +58,14 @@ export class TransactionsController {
     return result.transaction;
   }
 
+  @Roles(Role.OWNER, Role.KASIR)
   @Get()
   @ApiOperation({ summary: 'Riwayat transaksi dengan filter' })
   findAll(@Query() query: QueryTransactionDto) {
     return this.transactionsService.findAll(query);
   }
 
+  @Roles(Role.OWNER, Role.KASIR)
   @Get(':id')
   @ApiOperation({ summary: 'Detail transaksi' })
   findOne(@Param('id', ParseUUIDPipe) id: string) {

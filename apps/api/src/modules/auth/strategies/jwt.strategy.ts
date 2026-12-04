@@ -6,6 +6,8 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AppException } from '../../../common/errors/app.exception';
 import { ErrorCode } from '../../../common/errors/error-codes';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { getJwtSecret } from '../auth.config';
+import { USER_SAFE_SELECT } from '../auth.service';
 
 export interface JwtPayload {
   sub: string;
@@ -18,6 +20,7 @@ export interface AuthenticatedUser {
   email: string;
   role: Role;
   isActive: boolean;
+  createdAt: Date;
 }
 
 @Injectable()
@@ -29,21 +32,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey:
-        configService.get<string>('JWT_SECRET') ?? 'dev-fallback-secret-key',
+      secretOrKey: getJwtSecret(configService),
     });
   }
 
   async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    if (!payload?.sub) {
+      throw new AppException(
+        ErrorCode.UNAUTHORIZED,
+        'Token tidak valid',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-      },
+      select: USER_SAFE_SELECT,
     });
 
     if (!user) {
