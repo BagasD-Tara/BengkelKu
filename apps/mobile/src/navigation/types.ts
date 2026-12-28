@@ -1,5 +1,6 @@
 export type RootStackParamList = {
   Login: undefined;
+  Register: undefined;
   MainTabs: undefined;
   ProductDetail: { productId: string };
   ProductForm: { productId?: string };
@@ -8,12 +9,14 @@ export type RootStackParamList = {
   Reports: undefined;
   Users: undefined;
   Categories: undefined;
+  Profile: undefined;
 };
 
 export type MainTabParamList = {
   Dashboard: undefined;
-  Kasir: undefined;
   Barang: undefined;
+  Kasir: undefined;
   Riwayat: undefined;
+  Laporan: undefined;
   Profil: undefined;
 };

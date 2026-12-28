@@ -3,6 +3,7 @@ import {
   ErrorCode,
   LoginRequest,
   LoginResponse,
+  Role,
   User,
 } from '@bengkelku/shared';
 import { MOCK_ACCOUNTS, delayMock } from '../mocks/mockData';
@@ -13,6 +14,14 @@ import {
   apiRequest,
   getStoredToken,
 } from './client';
+
+export interface RegisterRequest {
+  name: string;
+  email: string;
+  username: string;
+  phone: string;
+  password: string;
+}
 
 export const authApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
@@ -48,6 +57,41 @@ export const authApi = {
     return res.data;
   },
 
+  async register(payload: RegisterRequest): Promise<User> {
+    if (USE_MOCK) {
+      await delayMock(400);
+      const email = payload.email.trim().toLowerCase();
+      const exists = MOCK_ACCOUNTS.some((a) => a.user.email === email);
+      if (exists) {
+        throw new ApiClientError(
+          409,
+          ErrorCode.EMAIL_ALREADY_EXISTS,
+          'Email sudah terdaftar',
+        );
+      }
+      const user: User = {
+        id: `user-${Date.now()}`,
+        name: payload.name.trim(),
+        email,
+        role: Role.KASIR,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+      MOCK_ACCOUNTS.push({
+        user,
+        password: payload.password,
+        token: `mock-jwt-kasir-${user.id}`,
+      });
+      return user;
+    }
+
+    throw new ApiClientError(
+      501,
+      ErrorCode.FORBIDDEN,
+      'Pendaftaran mandiri belum tersedia di server. Hubungi Owner Bengkel untuk pembuatan akun baru.',
+    );
+  },
+
   async me(): Promise<User> {
     if (USE_MOCK) {
       await delayMock(200);
@@ -66,4 +110,3 @@ export const authApi = {
     return apiGetData<User>('/auth/me');
   },
 };
-

@@ -1,6 +1,7 @@
 export { AppButton } from './AppButton';
 export type { ButtonVariant } from './AppButton';
 export { AppCard } from './AppCard';
+export { AppHeader } from './AppHeader';
 export { AppInput } from './AppInput';
 export {
   Badge,

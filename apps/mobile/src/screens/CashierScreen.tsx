@@ -1,22 +1,22 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Alert,
+  Modal,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { PaymentMethod, Product } from '@bengkelku/shared';
+import { PaymentMethod, Product, Transaction } from '@bengkelku/shared';
 import { ApiClientError } from '../api/client';
 import { productsApi } from '../api/products.api';
 import { transactionsApi } from '../api/transactions.api';
 import {
   AppButton,
-  AppCard,
-  AppInput,
   ErrorView,
   LoadingView,
   ScreenContainer,
@@ -36,10 +36,16 @@ interface CartEntry {
   quantity: number;
 }
 
-const PAYMENT_OPTIONS: Array<{ label: string; value: PaymentMethod }> = [
-  { label: 'Tunai', value: PaymentMethod.TUNAI },
-  { label: 'Transfer', value: PaymentMethod.TRANSFER },
-  { label: 'QRIS', value: PaymentMethod.QRIS },
+type MaterialIconName = React.ComponentProps<typeof MaterialIcons>['name'];
+
+const PAYMENT_OPTIONS: Array<{
+  label: string;
+  value: PaymentMethod;
+  icon: MaterialIconName;
+}> = [
+  { label: 'Tunai', value: PaymentMethod.TUNAI, icon: 'payments' },
+  { label: 'Transfer', value: PaymentMethod.TRANSFER, icon: 'account-balance' },
+  { label: 'QRIS', value: PaymentMethod.QRIS, icon: 'qr-code-2' },
 ];
 
 export function CashierScreen() {
@@ -53,10 +59,12 @@ export function CashierScreen() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     PaymentMethod.TUNAI,
   );
+  const [stockWarning, setStockWarning] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [completedTx, setCompletedTx] = useState<Transaction | null>(null);
 
-  // Idempotency-Key tetap sama jika user mengulang checkout yang sama setelah error jaringan,
-  // dan di-reset saat keranjang/diskon/pembayaran berubah atau transaksi berhasil.
+  // Idempotency-Key tetap sama saat retry transaksi identik, dan di-reset saat isi berubah atau sukses.
   const idempotencyKeyRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
 
@@ -77,6 +85,11 @@ export function CashierScreen() {
     );
   }, [activeProducts, search]);
 
+  const totalItemsCount = useMemo(
+    () => cart.reduce((sum, entry) => sum + entry.quantity, 0),
+    [cart],
+  );
+
   const subtotal = useMemo(
     () =>
       cart.reduce(
@@ -92,16 +105,20 @@ export function CashierScreen() {
     return Number.isNaN(val) ? 0 : val;
   }, [discountInput]);
 
+  const discountExceeded = parsedDiscount > subtotal && subtotal > 0;
   const totalAmount = Math.max(0, subtotal - parsedDiscount);
 
   const invalidateKey = () => {
     idempotencyKeyRef.current = null;
     setCheckoutError(null);
+    setStockWarning(null);
   };
 
   const handleAddToCart = (product: Product) => {
     if (product.stockQuantity <= 0) {
-      Alert.alert('Stok Habis', `Stok ${product.name} sedang habis.`);
+      setStockWarning(
+        `Stok ${product.name} sedang habis (0 ${product.unit}).`,
+      );
       return;
     }
 
@@ -110,9 +127,8 @@ export function CashierScreen() {
       const existing = prev.find((c) => c.product.id === product.id);
       if (existing) {
         if (existing.quantity >= product.stockQuantity) {
-          Alert.alert(
-            'Stok Tidak Cukup',
-            `Maksimal pembelian ${product.name} adalah ${product.stockQuantity} ${product.unit}.`,
+          setStockWarning(
+            `Stok ${product.name} tidak mencukupi. Maksimal tersedia ${product.stockQuantity} ${product.unit}.`,
           );
           return prev;
         }
@@ -134,8 +150,7 @@ export function CashierScreen() {
         return prev.filter((c) => c.product.id !== productId);
       }
       if (nextQty > target.product.stockQuantity) {
-        Alert.alert(
-          'Stok Tidak Cukup',
+        setStockWarning(
           `Stok tersedia untuk ${target.product.name} hanya ${target.product.stockQuantity} ${target.product.unit}.`,
         );
         return prev;
@@ -174,73 +189,55 @@ export function CashierScreen() {
     onSuccess: (created) => {
       idempotencyKeyRef.current = null;
       inFlightRef.current = false;
+      setShowConfirmModal(false);
       setCart([]);
       setDiscountInput('');
       setPaymentMethod(PaymentMethod.TUNAI);
       setCheckoutError(null);
+      setStockWarning(null);
+      setCompletedTx(created);
 
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['products-cashier'] });
       void queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
       void queryClient.invalidateQueries({ queryKey: ['transactions'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-
-      Alert.alert(
-        'Transaksi Berhasil',
-        `Nomor: ${created.transactionNumber}\nTotal: ${formatRupiah(created.totalAmount)} (${created.paymentMethod})`,
-        [
-          {
-            text: 'Lihat Detail',
-            onPress: () =>
-              navigation.navigate('TransactionDetail', {
-                transactionId: created.id,
-              }),
-          },
-          { text: 'Transaksi Baru', style: 'default' },
-        ],
-      );
+      void queryClient.invalidateQueries({
+        queryKey: ['dashboard-weekly-sales'],
+      });
     },
     onError: (err) => {
       inFlightRef.current = false;
+      setShowConfirmModal(false);
       setCheckoutError(
         getFriendlyErrorMessage(err, 'Gagal menyimpan transaksi. Coba lagi.'),
       );
       if (err instanceof ApiClientError && err.status >= 400 && err.status < 500) {
-        // Jika ditolak karena validasi / stok / produk nonaktif, refresh data barang & reset key
         idempotencyKeyRef.current = null;
         void productsQuery.refetch();
       }
     },
   });
 
-  const handleConfirmCheckout = () => {
+  const handleOpenConfirm = () => {
     if (inFlightRef.current || checkoutMutation.isPending) return;
     setCheckoutError(null);
 
     if (cart.length === 0) {
-      setCheckoutError('Pilih minimal 1 barang ke keranjang.');
+      setCheckoutError('Pilih minimal 1 barang ke keranjang terlebih dahulu.');
       return;
     }
     if (parsedDiscount < 0 || parsedDiscount > subtotal) {
-      setCheckoutError('Diskon tidak boleh melebihi subtotal.');
+      setCheckoutError('Diskon tidak boleh negatif atau melebihi subtotal.');
       return;
     }
+    setShowConfirmModal(true);
+  };
 
-    Alert.alert(
-      'Konfirmasi Transaksi',
-      `Total bayar: ${formatRupiah(totalAmount)}\nMetode: ${paymentMethod}\nJumlah item: ${cart.reduce((s, c) => s + c.quantity, 0)}`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Simpan Transaksi',
-          onPress: () => {
-            if (inFlightRef.current || checkoutMutation.isPending) return;
-            inFlightRef.current = true;
-            checkoutMutation.mutate();
-          },
-        },
-      ],
-    );
+  const handleConfirmSubmit = () => {
+    if (inFlightRef.current || checkoutMutation.isPending) return;
+    inFlightRef.current = true;
+    checkoutMutation.mutate();
   };
 
   if (productsQuery.isLoading) {
@@ -267,235 +264,718 @@ export function CashierScreen() {
 
   return (
     <ScreenContainer>
-      <AppCard>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>1. Pilih Barang</Text>
-          <TouchableOpacity onPress={() => void productsQuery.refetch()}>
-            <Text style={styles.refreshLink}>Muat Ulang</Text>
-          </TouchableOpacity>
-        </View>
-
-        <AppInput
-          placeholder="Cari nama atau kode barang..."
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-
-        {filteredProducts.length === 0 ? (
-          <Text style={styles.emptyText}>
-            Tidak ada barang aktif yang cocok.
-          </Text>
-        ) : (
-          <View style={styles.productList}>
-            {filteredProducts.slice(0, 12).map((product) => {
-              const inCart = cart.find((c) => c.product.id === product.id);
-              const remaining =
-                product.stockQuantity - (inCart?.quantity ?? 0);
-              const outOfStock = remaining <= 0;
-
-              return (
-                <View key={product.id} style={styles.productRow}>
-                  <View style={styles.flexOne}>
-                    <Text style={styles.productName}>{product.name}</Text>
-                    <Text style={styles.productMeta}>
-                      {product.code} • {formatRupiah(product.sellingPrice)}
-                    </Text>
-                    <View style={styles.stockLine}>
-                      <StockBadge status={product.stockStatus} />
-                      <Text style={styles.stockHint}>
-                        Stok: {product.stockQuantity} {product.unit}
-                      </Text>
-                    </View>
-                  </View>
-                  <TouchableOpacity
-                    disabled={outOfStock}
-                    onPress={() => handleAddToCart(product)}
-                    style={[
-                      styles.addBtn,
-                      outOfStock && styles.addBtnDisabled,
-                    ]}
-                  >
-                    <Text style={styles.addBtnText}>
-                      {inCart ? `+1 (${inCart.quantity})` : '+ Tambah'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
+      {/* Page Intro Header */}
+      <View style={styles.pageIntro}>
+        <View style={styles.introTopRow}>
+          <View style={styles.introPill}>
+            <MaterialIcons
+              name="point-of-sale"
+              size={13}
+              color={colors.primary}
+            />
+            <Text style={styles.introPillText}>Kasir Penjualan</Text>
           </View>
-        )}
-      </AppCard>
-
-      <AppCard>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            2. Keranjang ({cart.reduce((sum, c) => sum + c.quantity, 0)} item)
-          </Text>
-          {cart.length > 0 ? (
-            <TouchableOpacity
-              onPress={() => {
-                invalidateKey();
-                setCart([]);
-              }}
-            >
-              <Text style={styles.clearLink}>Kosongkan</Text>
-            </TouchableOpacity>
+          {totalItemsCount > 0 ? (
+            <View style={styles.cartSummaryPill}>
+              <Text style={styles.cartSummaryPillText}>
+                {totalItemsCount} item • {formatRupiah(totalAmount)}
+              </Text>
+            </View>
           ) : null}
         </View>
+        <Text style={styles.pageTitle}>Transaksi Baru</Text>
+        <Text style={styles.pageSubtitle}>
+          Pilih suku cadang, cek stok otomatis, lalu konfirmasi pembayaran.
+        </Text>
+      </View>
 
-        {cart.length === 0 ? (
-          <Text style={styles.emptyText}>
-            Keranjang masih kosong. Pilih barang di atas untuk memulai.
-          </Text>
-        ) : (
-          <View style={styles.cartList}>
-            {cart.map((entry) => (
-              <View key={entry.product.id} style={styles.cartRow}>
-                <View style={styles.flexOne}>
-                  <Text style={styles.productName}>{entry.product.name}</Text>
-                  <Text style={styles.productMeta}>
-                    {formatRupiah(entry.product.sellingPrice)} x {entry.quantity}{' '}
-                    ={' '}
-                    <Text style={styles.subtotalInline}>
-                      {formatRupiah(entry.product.sellingPrice * entry.quantity)}
-                    </Text>
-                  </Text>
-                </View>
+      {stockWarning ? (
+        <View style={styles.warningBox}>
+          <MaterialIcons name="warning" size={18} color={colors.warning} />
+          <Text style={styles.warningText}>{stockWarning}</Text>
+          <TouchableOpacity onPress={() => setStockWarning(null)} hitSlop={8}>
+            <MaterialIcons name="close" size={16} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
-                <View style={styles.qtyControls}>
-                  <TouchableOpacity
-                    style={styles.qtyBtn}
-                    onPress={() => handleUpdateQty(entry.product.id, -1)}
-                  >
-                    <Text style={styles.qtyBtnText}>-</Text>
-                  </TouchableOpacity>
-                  <Text style={styles.qtyValue}>{entry.quantity}</Text>
-                  <TouchableOpacity
-                    style={[
-                      styles.qtyBtn,
-                      entry.quantity >= entry.product.stockQuantity &&
-                        styles.qtyBtnDisabled,
-                    ]}
-                    disabled={entry.quantity >= entry.product.stockQuantity}
-                    onPress={() => handleUpdateQty(entry.product.id, 1)}
-                  >
-                    <Text style={styles.qtyBtnText}>+</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.removeBtn}
-                    onPress={() => handleRemoveItem(entry.product.id)}
-                  >
-                    <Text style={styles.removeBtnText}>Hapus</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </AppCard>
+      {checkoutError ? (
+        <View style={styles.errorBox}>
+          <MaterialIcons name="error-outline" size={18} color={colors.danger} />
+          <Text style={styles.errorText}>{checkoutError}</Text>
+        </View>
+      ) : null}
 
-      <AppCard>
-        <Text style={styles.sectionTitle}>3. Pembayaran & Konfirmasi</Text>
-
-        {checkoutError ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{checkoutError}</Text>
-          </View>
-        ) : null}
-
-        <AppInput
-          label="Diskon Transaksi (Rp, opsional)"
-          placeholder="0"
-          keyboardType="numeric"
-          value={discountInput}
-          onChangeText={(text) => {
-            invalidateKey();
-            setDiscountInput(text.replace(/[^\d]/g, ''));
-          }}
-          helperText="Diskon berupa nominal rupiah per transaksi."
+      {/* SECTION 1: PILIH BARANG */}
+      <View style={styles.sectionCard}>
+        <View
+          style={[
+            styles.leftAccentBar,
+            { backgroundColor: colors.primaryIndigo },
+          ]}
         />
+        <View style={styles.sectionBody}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionHeaderLeft}>
+              <View style={styles.iconBoxPrimary}>
+                <MaterialIcons
+                  name="storefront"
+                  size={18}
+                  color={colors.primaryHero}
+                />
+              </View>
+              <View>
+                <Text style={styles.sectionTitle}>1. Pilih Barang</Text>
+                <Text style={styles.sectionSub}>
+                  Tap + Tambah untuk masuk keranjang
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={styles.refreshChip}
+              onPress={() => void productsQuery.refetch()}
+              accessibilityLabel="Muat ulang barang"
+            >
+              <MaterialIcons
+                name="refresh"
+                size={16}
+                color={colors.primaryIndigo}
+              />
+            </TouchableOpacity>
+          </View>
 
-        <Text style={styles.label}>Metode Pembayaran</Text>
-        <View style={styles.paymentRow}>
-          {PAYMENT_OPTIONS.map((opt) => {
-            const selected = paymentMethod === opt.value;
-            return (
+          <View style={styles.searchBox}>
+            <MaterialIcons name="search" size={19} color={colors.textMuted} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Cari nama atau kode barang..."
+              placeholderTextColor={colors.textMuted}
+              value={search}
+              onChangeText={setSearch}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {search.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}>
+                <MaterialIcons
+                  name="cancel"
+                  size={18}
+                  color={colors.textMuted}
+                />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {filteredProducts.length === 0 ? (
+            <Text style={styles.emptyText}>
+              Tidak ada barang aktif yang cocok dengan pencarian.
+            </Text>
+          ) : (
+            <View style={styles.productList}>
+              {filteredProducts.slice(0, 12).map((product) => {
+                const inCart = cart.find((c) => c.product.id === product.id);
+                const remaining =
+                  product.stockQuantity - (inCart?.quantity ?? 0);
+                const outOfStock = remaining <= 0;
+
+                return (
+                  <View key={product.id} style={styles.productRow}>
+                    <View style={styles.flexOne}>
+                      <View style={styles.productTitleLine}>
+                        <Text style={styles.skuCode}>{product.code}</Text>
+                        <StockBadge status={product.stockStatus} />
+                      </View>
+                      <Text style={styles.productName} numberOfLines={1}>
+                        {product.name}
+                      </Text>
+                      <View style={styles.productBottomLine}>
+                        <Text style={styles.productPrice}>
+                          {formatRupiah(product.sellingPrice)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.stockHint,
+                            outOfStock && { color: colors.danger },
+                          ]}
+                        >
+                          {outOfStock
+                            ? product.stockQuantity === 0
+                              ? 'Stok habis'
+                              : 'Batas stok tercapai'
+                            : `Sisa ${remaining} ${product.unit}`}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      disabled={outOfStock}
+                      onPress={() => handleAddToCart(product)}
+                      style={[
+                        styles.addBtn,
+                        inCart && !outOfStock && styles.addBtnInCart,
+                        outOfStock && styles.addBtnDisabled,
+                      ]}
+                    >
+                      <MaterialIcons
+                        name={outOfStock ? 'block' : 'add'}
+                        size={16}
+                        color={colors.white}
+                      />
+                      <Text style={styles.addBtnText}>
+                        {outOfStock
+                          ? 'Habis'
+                          : inCart
+                            ? `${inCart.quantity}`
+                            : 'Tambah'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </View>
+
+      {/* SECTION 2: KERANJANG BELANJA */}
+      <View style={styles.sectionCard}>
+        <View
+          style={[
+            styles.leftAccentBar,
+            { backgroundColor: colors.secondaryContainer },
+          ]}
+        />
+        <View style={styles.sectionBody}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionHeaderLeft}>
+              <View style={styles.iconBoxSecondary}>
+                <MaterialIcons
+                  name="shopping-cart"
+                  size={18}
+                  color={colors.primaryHero}
+                />
+              </View>
+              <View>
+                <Text style={styles.sectionTitle}>
+                  2. Keranjang ({totalItemsCount} item)
+                </Text>
+                <Text style={styles.sectionSub}>
+                  Atur jumlah beli sesuai kebutuhan
+                </Text>
+              </View>
+            </View>
+            {cart.length > 0 ? (
               <TouchableOpacity
-                key={opt.value}
                 onPress={() => {
                   invalidateKey();
-                  setPaymentMethod(opt.value);
+                  setCart([]);
                 }}
-                style={[
-                  styles.paymentChip,
-                  selected && styles.paymentChipSelected,
-                ]}
               >
-                <Text
-                  style={[
-                    styles.paymentChipText,
-                    selected && styles.paymentChipTextSelected,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
+                <Text style={styles.clearLink}>Kosongkan</Text>
               </TouchableOpacity>
-            );
-          })}
-        </View>
+            ) : null}
+          </View>
 
-        <View style={styles.summaryBox}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Subtotal</Text>
-            <Text style={styles.summaryValue}>{formatRupiah(subtotal)}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Diskon</Text>
-            <Text style={styles.summaryValue}>
-              - {formatRupiah(parsedDiscount)}
-            </Text>
-          </View>
-          <View style={[styles.summaryRow, styles.summaryTotalRow]}>
-            <Text style={styles.totalLabel}>Total Bayar</Text>
-            <Text style={styles.totalValue}>{formatRupiah(totalAmount)}</Text>
-          </View>
-        </View>
+          {cart.length === 0 ? (
+            <View style={styles.emptyCartBox}>
+              <MaterialIcons
+                name="shopping-cart"
+                size={24}
+                color={colors.textMuted}
+              />
+              <Text style={styles.emptyText}>
+                Keranjang masih kosong. Pilih barang di atas untuk memulai.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.cartList}>
+              {cart.map((entry) => {
+                const atLimit = entry.quantity >= entry.product.stockQuantity;
+                return (
+                  <View key={entry.product.id} style={styles.cartCard}>
+                    <View style={styles.cartTopRow}>
+                      <View style={styles.flexOne}>
+                        <Text style={styles.productName}>
+                          {entry.product.name}
+                        </Text>
+                        <Text style={styles.cartUnitPrice}>
+                          {formatRupiah(entry.product.sellingPrice)} /{' '}
+                          {entry.product.unit}
+                        </Text>
+                      </View>
+                      <Text style={styles.cartSubtotal}>
+                        {formatRupiah(
+                          entry.product.sellingPrice * entry.quantity,
+                        )}
+                      </Text>
+                    </View>
 
-        <AppButton
-          title={`Bayar & Simpan (${formatRupiah(totalAmount)})`}
-          disabled={cart.length === 0 || parsedDiscount > subtotal}
-          loading={checkoutMutation.isPending}
-          onPress={handleConfirmCheckout}
+                    <View style={styles.cartControlsRow}>
+                      <View style={styles.stepperWrap}>
+                        <TouchableOpacity
+                          style={styles.stepperBtn}
+                          onPress={() => handleUpdateQty(entry.product.id, -1)}
+                        >
+                          <MaterialIcons
+                            name="remove"
+                            size={18}
+                            color={colors.primaryHero}
+                          />
+                        </TouchableOpacity>
+                        <Text style={styles.qtyValue}>{entry.quantity}</Text>
+                        <TouchableOpacity
+                          style={[
+                            styles.stepperBtn,
+                            atLimit && styles.stepperBtnDisabled,
+                          ]}
+                          disabled={atLimit}
+                          onPress={() => handleUpdateQty(entry.product.id, 1)}
+                        >
+                          <MaterialIcons
+                            name="add"
+                            size={18}
+                            color={colors.primaryHero}
+                          />
+                        </TouchableOpacity>
+                      </View>
+
+                      {atLimit ? (
+                        <Text style={styles.limitHint}>
+                          Maks. {entry.product.stockQuantity}
+                        </Text>
+                      ) : null}
+
+                      <TouchableOpacity
+                        style={styles.trashBtn}
+                        onPress={() => handleRemoveItem(entry.product.id)}
+                        accessibilityLabel="Hapus barang"
+                      >
+                        <MaterialIcons
+                          name="delete-outline"
+                          size={19}
+                          color={colors.danger}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </View>
+
+      {/* SECTION 3: DISKON, PEMBAYARAN & RINGKASAN */}
+      <View style={styles.sectionCard}>
+        <View
+          style={[
+            styles.leftAccentBar,
+            { backgroundColor: colors.primaryHero },
+          ]}
         />
-      </AppCard>
+        <View style={styles.sectionBody}>
+          <View style={styles.sectionHeaderLeft}>
+            <View style={styles.iconBoxPrimary}>
+              <MaterialIcons
+                name="payments"
+                size={18}
+                color={colors.primaryHero}
+              />
+            </View>
+            <View>
+              <Text style={styles.sectionTitle}>3. Pembayaran</Text>
+              <Text style={styles.sectionSub}>
+                Diskon transaksi & pilih metode bayar
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Diskon Nominal (Opsional)</Text>
+            <View
+              style={[
+                styles.currencyRow,
+                discountExceeded && styles.currencyRowError,
+              ]}
+            >
+              <Text style={styles.currencyPrefix}>Rp</Text>
+              <TextInput
+                style={styles.currencyInput}
+                placeholder="0"
+                placeholderTextColor={colors.textMuted}
+                keyboardType="numeric"
+                value={discountInput}
+                onChangeText={(text) => {
+                  invalidateKey();
+                  setDiscountInput(text.replace(/[^\d]/g, ''));
+                }}
+              />
+              {discountInput.length > 0 ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    invalidateKey();
+                    setDiscountInput('');
+                  }}
+                >
+                  <MaterialIcons
+                    name="cancel"
+                    size={18}
+                    color={colors.textMuted}
+                  />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {discountExceeded ? (
+              <Text style={styles.fieldError}>
+                Diskon melebihi subtotal ({formatRupiah(subtotal)}).
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Metode Pembayaran</Text>
+            <View style={styles.paymentGrid}>
+              {PAYMENT_OPTIONS.map((opt) => {
+                const selected = paymentMethod === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      invalidateKey();
+                      setPaymentMethod(opt.value);
+                    }}
+                    style={[
+                      styles.paymentTile,
+                      selected && styles.paymentTileSelected,
+                    ]}
+                  >
+                    <MaterialIcons
+                      name={opt.icon}
+                      size={20}
+                      color={selected ? colors.primaryHero : colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.paymentTileText,
+                        selected && styles.paymentTileTextSelected,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Hero Total Summary Card */}
+          <View style={styles.heroTotalBox}>
+            <View style={styles.summaryRow}>
+              <Text style={styles.heroSubLabel}>Subtotal</Text>
+              <Text style={styles.heroSubVal}>{formatRupiah(subtotal)}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.heroSubLabel}>Diskon</Text>
+              <Text style={styles.heroSubVal}>
+                - {formatRupiah(parsedDiscount)}
+              </Text>
+            </View>
+            <View style={[styles.summaryRow, styles.heroTotalDivider]}>
+              <Text style={styles.heroTotalLabel}>Total Bayar</Text>
+              <Text style={styles.heroTotalAmount}>
+                {formatRupiah(totalAmount)}
+              </Text>
+            </View>
+          </View>
+
+          <AppButton
+            title={`Bayar & Simpan (${formatRupiah(totalAmount)})`}
+            loadingText="Menyimpan Transaksi..."
+            rightIcon="check-circle"
+            disabled={cart.length === 0 || discountExceeded}
+            loading={checkoutMutation.isPending}
+            onPress={handleOpenConfirm}
+          />
+        </View>
+      </View>
+
+      {/* Checkout Confirmation Modal */}
+      <Modal
+        visible={showConfirmModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowConfirmModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalIconBlue}>
+              <MaterialIcons
+                name="point-of-sale"
+                size={24}
+                color={colors.primaryHero}
+              />
+            </View>
+            <Text style={styles.modalTitle}>Konfirmasi Transaksi</Text>
+            <Text style={styles.modalDesc}>
+              Pastikan rincian pembelian dan metode pembayaran sudah sesuai.
+            </Text>
+
+            <View style={styles.modalSummaryBox}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.modalMetaLabel}>Jumlah Barang</Text>
+                <Text style={styles.modalMetaVal}>{totalItemsCount} item</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.modalMetaLabel}>Metode Bayar</Text>
+                <Text style={styles.modalMetaVal}>{paymentMethod}</Text>
+              </View>
+              <View style={[styles.summaryRow, styles.modalTotalRow]}>
+                <Text style={styles.modalTotalLabel}>Total Bayar</Text>
+                <Text style={styles.modalTotalVal}>
+                  {formatRupiah(totalAmount)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.modalBtnRow}>
+              <View style={styles.flexOne}>
+                <AppButton
+                  title="Batal"
+                  variant="outline"
+                  disabled={checkoutMutation.isPending}
+                  onPress={() => setShowConfirmModal(false)}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <AppButton
+                  title="Simpan"
+                  loading={checkoutMutation.isPending}
+                  onPress={handleConfirmSubmit}
+                />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Checkout Success Modal */}
+      <Modal
+        visible={Boolean(completedTx)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCompletedTx(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalIconSuccess}>
+              <MaterialIcons name="check" size={28} color={colors.success} />
+            </View>
+            <Text style={styles.modalTitle}>Transaksi Berhasil!</Text>
+            <Text style={styles.modalDesc}>
+              Nomor: {completedTx?.transactionNumber}
+              {'\n'}Total: {formatRupiah(completedTx?.totalAmount ?? 0)} (
+              {completedTx?.paymentMethod})
+            </Text>
+
+            <View style={styles.modalBtnCol}>
+              <AppButton
+                title="Lihat Detail Transaksi"
+                rightIcon="receipt-long"
+                onPress={() => {
+                  const id = completedTx?.id;
+                  setCompletedTx(null);
+                  if (id) {
+                    navigation.navigate('TransactionDetail', {
+                      transactionId: id,
+                    });
+                  }
+                }}
+              />
+              <AppButton
+                title="Transaksi Baru"
+                variant="secondary"
+                onPress={() => setCompletedTx(null)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
+  pageIntro: {
+    gap: spacing.xs,
+  },
+  introTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  introPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.surfaceHigh,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  introPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  cartSummaryPill: {
+    backgroundColor: colors.primaryHero,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  cartSummaryPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  pageTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: colors.primaryHero,
+  },
+  pageSubtitle: {
+    ...typography.caption,
+  },
+  warningBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.warningLight,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  warningText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.dangerLight,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  errorText: {
+    flex: 1,
+    color: colors.danger,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  sectionCard: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    overflow: 'hidden',
+    elevation: 2,
+  },
+  leftAccentBar: {
+    width: 5,
+  },
+  sectionBody: {
+    flex: 1,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  sectionHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    flex: 1,
+  },
+  iconBoxPrimary: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBoxSecondary: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceHigh,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sectionTitle: {
-    ...typography.subtitle,
-  },
-  refreshLink: {
-    ...typography.small,
-    color: colors.primary,
+    fontSize: 15,
     fontWeight: '700',
+    color: colors.text,
+  },
+  sectionSub: {
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+  refreshChip: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceLow,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   clearLink: {
-    ...typography.small,
-    color: colors.danger,
+    fontSize: 12,
     fontWeight: '700',
+    color: colors.danger,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    gap: spacing.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
+    paddingVertical: spacing.xs,
   },
   emptyText: {
     ...typography.caption,
+    textAlign: 'center',
+  },
+  emptyCartBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.lg,
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.md,
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
   },
   productList: {
     gap: spacing.sm,
@@ -504,178 +984,318 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    padding: spacing.sm,
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.md,
     gap: spacing.sm,
   },
-  flexOne: {
-    flex: 1,
+  productTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  skuCode: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.primary,
   },
   productName: {
-    ...typography.body,
-    fontWeight: '600',
-  },
-  productMeta: {
-    ...typography.small,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
     marginTop: 2,
   },
-  stockLine: {
+  productBottomLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginTop: spacing.xs,
+    marginTop: 3,
+  },
+  productPrice: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.primaryHero,
   },
   stockHint: {
-    ...typography.small,
+    fontSize: 11,
+    color: colors.textSecondary,
   },
   addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    minWidth: 92,
-    alignItems: 'center',
+    paddingVertical: 9,
+    borderRadius: radius.sm,
+    minWidth: 82,
+  },
+  addBtnInCart: {
+    backgroundColor: colors.primaryHero,
   },
   addBtnDisabled: {
     backgroundColor: colors.textMuted,
   },
   addBtnText: {
     color: colors.white,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   cartList: {
     gap: spacing.sm,
   },
-  cartRow: {
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    gap: spacing.sm,
-  },
-  subtotalInline: {
-    fontWeight: '700',
-    color: colors.text,
-  },
-  qtyControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  qtyBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: radius.sm,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qtyBtnDisabled: {
-    opacity: 0.45,
-  },
-  qtyBtnText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.primaryDark,
-  },
-  qtyValue: {
-    minWidth: 28,
-    textAlign: 'center',
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  removeBtn: {
-    marginLeft: 'auto',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-  },
-  removeBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.danger,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: spacing.xs,
-  },
-  paymentRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  paymentChip: {
-    flex: 1,
-    minHeight: 46,
+  cartCard: {
+    backgroundColor: colors.surfaceLow,
     borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: colors.border,
+    padding: spacing.sm,
+    gap: spacing.sm,
+  },
+  cartTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  cartUnitPrice: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  cartSubtotal: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.primaryHero,
+  },
+  cartControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  stepperWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.sm,
+    padding: 3,
+    gap: spacing.xs,
+  },
+  stepperBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  paymentChipSelected: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryLight,
+  stepperBtnDisabled: {
+    opacity: 0.4,
   },
-  paymentChipText: {
-    fontSize: 14,
+  qtyValue: {
+    minWidth: 26,
+    textAlign: 'center',
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  limitHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.warning,
+  },
+  trashBtn: {
+    marginLeft: 'auto',
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    backgroundColor: colors.dangerLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fieldGroup: {
+    gap: 6,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  currencyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 48,
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
+  },
+  currencyRowError: {
+    borderWidth: 1.5,
+    borderColor: colors.danger,
+  },
+  currencyPrefix: {
+    fontSize: 15,
     fontWeight: '700',
     color: colors.textSecondary,
   },
-  paymentChipTextSelected: {
-    color: colors.primaryDark,
+  currencyInput: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.text,
   },
-  summaryBox: {
-    backgroundColor: colors.background,
+  fieldError: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.danger,
+  },
+  paymentGrid: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  paymentTile: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1.5,
+    borderColor: colors.borderSubtle,
+    alignItems: 'center',
+    gap: 4,
+  },
+  paymentTileSelected: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryIndigo,
+  },
+  paymentTileText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  paymentTileTextSelected: {
+    color: colors.primaryHero,
+  },
+  heroTotalBox: {
+    backgroundColor: colors.primaryHero,
     borderRadius: radius.md,
     padding: spacing.md,
     gap: spacing.xs,
-    marginBottom: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  summaryLabel: {
-    ...typography.caption,
+  heroSubLabel: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.8)',
   },
-  summaryValue: {
-    ...typography.body,
+  heroSubVal: {
+    fontSize: 13,
     fontWeight: '600',
+    color: colors.white,
   },
-  summaryTotalRow: {
+  heroTotalDivider: {
     marginTop: spacing.xs,
     paddingTop: spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: 'rgba(255,255,255,0.2)',
   },
-  totalLabel: {
-    fontSize: 16,
+  heroTotalLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  heroTotalAmount: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: colors.white,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(25, 28, 30, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  modalIconBlue: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalIconSuccess: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.successLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+    textAlign: 'center',
+  },
+  modalDesc: {
+    ...typography.caption,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  modalSummaryBox: {
+    width: '100%',
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.xs,
+    marginVertical: spacing.xs,
+  },
+  modalMetaLabel: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  modalMetaVal: {
+    fontSize: 13,
     fontWeight: '700',
     color: colors.text,
   },
-  totalValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.primary,
+  modalTotalRow: {
+    marginTop: spacing.xs,
+    paddingTop: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
   },
-  errorBox: {
-    backgroundColor: colors.dangerLight,
-    borderRadius: radius.sm,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  errorText: {
-    color: colors.danger,
+  modalTotalLabel: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
+    color: colors.text,
+  },
+  modalTotalVal: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.primaryHero,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    width: '100%',
+    marginTop: spacing.sm,
+  },
+  modalBtnCol: {
+    width: '100%',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
   },
 });
-
