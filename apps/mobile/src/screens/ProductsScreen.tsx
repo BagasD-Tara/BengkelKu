@@ -74,7 +74,6 @@ export function ProductsScreen() {
       if (USE_MOCK) return MOCK_DASHBOARD;
       return apiGetData<DashboardSummary>('/dashboard');
     },
-    staleTime: 30 * 1000,
   });
 
   const categoriesQuery = useQuery({

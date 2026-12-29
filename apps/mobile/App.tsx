@@ -10,7 +10,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: shouldRetryQuery,
-      staleTime: 30 * 1000,
+      staleTime: 100 * 1000,
     },
   },
 });

@@ -4,6 +4,7 @@ import * as bcrypt from 'bcryptjs';
 import { AppException } from '../../common/errors/app.exception';
 import { ErrorCode } from '../../common/errors/error-codes';
 import { PrismaService } from '../../prisma/prisma.service';
+import { invalidateAuthUserCache } from '../auth/strategies/jwt.strategy';
 import { CreateUserDto } from './dto/create-user.dto';
 import { QueryUserDto } from './dto/query-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -130,6 +131,8 @@ export class UsersService {
       data,
       select: USER_SELECT,
     });
+
+    invalidateAuthUserCache(id);
 
     if (dto.isActive !== undefined) {
       this.logger.log(

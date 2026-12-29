@@ -107,9 +107,9 @@ export function DashboardScreen() {
     queryFn: fetchDashboard,
   });
 
-  // Grafik mingguan memakai endpoint Owner (/reports/sales); otomatis dinonaktifkan untuk Kasir.
+  // Grafik mingguan memakai endpoint Owner (/reports/sales) dengan queryKey yang sama dengan ReportsScreen.
   const weeklySalesQuery = useQuery({
-    queryKey: ['dashboard-weekly-sales'],
+    queryKey: ['reports-sales', { period: ReportPeriod.LAST_7_DAYS }],
     queryFn: () => reportsApi.getSales({ period: ReportPeriod.LAST_7_DAYS }),
     enabled: isOwner,
   });

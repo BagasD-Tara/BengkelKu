@@ -1,10 +1,14 @@
-import * as SecureStore from 'expo-secure-store';
 import {
   ApiErrorResponse,
   ApiResponse,
   ErrorCode,
   PaginatedResponse,
 } from '@bengkelku/shared';
+import {
+  deleteStorageItem,
+  getStorageItem,
+  setStorageItem,
+} from '../utils/storage';
 
 const TOKEN_KEY = 'bengkelku_access_token';
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -37,24 +41,24 @@ export function setOnUnauthorized(
   onUnauthorizedCallback = callback;
 }
 
+let cachedToken: string | null | undefined = undefined;
+
 export async function getStoredToken(): Promise<string | null> {
-  try {
-    return await SecureStore.getItemAsync(TOKEN_KEY);
-  } catch {
-    return null;
+  if (cachedToken !== undefined) {
+    return cachedToken;
   }
+  cachedToken = await getStorageItem(TOKEN_KEY);
+  return cachedToken;
 }
 
 export async function setStoredToken(token: string): Promise<void> {
-  await SecureStore.setItemAsync(TOKEN_KEY, token);
+  await setStorageItem(TOKEN_KEY, token);
+  cachedToken = token;
 }
 
 export async function clearStoredToken(): Promise<void> {
-  try {
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
-  } catch {
-    // Ignore cleanup errors if key does not exist
-  }
+  cachedToken = null;
+  await deleteStorageItem(TOKEN_KEY);
 }
 
 interface RequestOptions {

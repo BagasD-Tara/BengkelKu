@@ -1,10 +1,27 @@
 import { Injectable } from '@nestjs/common';
-import { TransactionStatus } from '@prisma/client';
 import { DateRangeQueryDto } from '../../common/dto/date-range-query.dto';
 import { resolveWibDateRange } from '../../common/utils/date-wib.util';
 import { PrismaService } from '../../prisma/prisma.service';
 import { computeStockStatus } from '../products/products.service';
 import { ReportTopProductsQueryDto } from './dto/report-top-products-query.dto';
+
+interface RawSalesReportRow {
+  transactionCount: bigint | number | string;
+  totalSales: bigint | number | string;
+  totalDiscount: bigint | number | string;
+  cancelledCount: bigint | number | string;
+  cancelledAmount: bigint | number | string;
+  byPaymentMethod: Array<{
+    method: string;
+    count: number | string;
+    total: number | string;
+  }> | null;
+  daily: Array<{
+    date: string;
+    count: number | string;
+    total: number | string;
+  }> | null;
+}
 
 @Injectable()
 export class ReportsService {
@@ -17,66 +34,88 @@ export class ReportsService {
       query.endDate,
     );
 
-    const [completedAgg, cancelledAgg, byMethodRaw, dailyRaw] =
-      await Promise.all([
-        this.prisma.transaction.aggregate({
-          where: {
-            status: TransactionStatus.SELESAI,
-            transactionDate: { gte: start, lte: end },
-          },
-          _count: { _all: true },
-          _sum: { totalAmount: true, discount: true },
-        }),
-        this.prisma.transaction.aggregate({
-          where: {
-            status: TransactionStatus.DIBATALKAN,
-            transactionDate: { gte: start, lte: end },
-          },
-          _count: { _all: true },
-          _sum: { totalAmount: true },
-        }),
-        this.prisma.transaction.groupBy({
-          by: ['paymentMethod'],
-          where: {
-            status: TransactionStatus.SELESAI,
-            transactionDate: { gte: start, lte: end },
-          },
-          _count: { _all: true },
-          _sum: { totalAmount: true },
-        }),
-        this.prisma.$queryRaw<
-          Array<{ date: string; count: bigint; total: bigint }>
-        >`
+    const rows = await this.prisma.$queryRaw<RawSalesReportRow[]>`
+      WITH
+        filtered AS (
+          SELECT
+            status,
+            payment_method,
+            total_amount,
+            discount,
+            transaction_date
+          FROM transactions
+          WHERE transaction_date >= ${start}
+            AND transaction_date <= ${end}
+        ),
+        summary AS (
+          SELECT
+            COUNT(*) FILTER (WHERE status = 'SELESAI')::bigint AS "transactionCount",
+            COALESCE(SUM(total_amount) FILTER (WHERE status = 'SELESAI'), 0)::bigint AS "totalSales",
+            COALESCE(SUM(discount) FILTER (WHERE status = 'SELESAI'), 0)::bigint AS "totalDiscount",
+            COUNT(*) FILTER (WHERE status = 'DIBATALKAN')::bigint AS "cancelledCount",
+            COALESCE(SUM(total_amount) FILTER (WHERE status = 'DIBATALKAN'), 0)::bigint AS "cancelledAmount"
+          FROM filtered
+        ),
+        by_method AS (
+          SELECT
+            payment_method::text AS "method",
+            COUNT(*)::bigint AS "count",
+            COALESCE(SUM(total_amount), 0)::bigint AS "total"
+          FROM filtered
+          WHERE status = 'SELESAI'
+          GROUP BY payment_method
+        ),
+        by_day AS (
           SELECT
             TO_CHAR(transaction_date AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS "date",
             COUNT(*)::bigint AS "count",
             COALESCE(SUM(total_amount), 0)::bigint AS "total"
-          FROM transactions
+          FROM filtered
           WHERE status = 'SELESAI'
-            AND transaction_date >= ${start}
-            AND transaction_date <= ${end}
           GROUP BY 1
-          ORDER BY 1 ASC
-        `,
-      ]);
+        )
+      SELECT
+        s."transactionCount",
+        s."totalSales",
+        s."totalDiscount",
+        s."cancelledCount",
+        s."cancelledAmount",
+        COALESCE(
+          (
+            SELECT json_agg(row_to_json(bm) ORDER BY bm."method" ASC)
+            FROM by_method bm
+          ),
+          '[]'::json
+        ) AS "byPaymentMethod",
+        COALESCE(
+          (
+            SELECT json_agg(row_to_json(bd) ORDER BY bd."date" ASC)
+            FROM by_day bd
+          ),
+          '[]'::json
+        ) AS "daily"
+      FROM summary s
+    `;
+
+    const row = rows[0];
 
     return {
       summary: {
-        transactionCount: completedAgg._count._all,
-        totalSales: completedAgg._sum.totalAmount ?? 0,
-        totalDiscount: completedAgg._sum.discount ?? 0,
-        cancelledCount: cancelledAgg._count._all,
-        cancelledAmount: cancelledAgg._sum.totalAmount ?? 0,
+        transactionCount: Number(row?.transactionCount ?? 0),
+        totalSales: Number(row?.totalSales ?? 0),
+        totalDiscount: Number(row?.totalDiscount ?? 0),
+        cancelledCount: Number(row?.cancelledCount ?? 0),
+        cancelledAmount: Number(row?.cancelledAmount ?? 0),
       },
-      byPaymentMethod: byMethodRaw.map((row) => ({
-        method: row.paymentMethod,
-        count: row._count._all,
-        total: row._sum.totalAmount ?? 0,
+      byPaymentMethod: (row?.byPaymentMethod ?? []).map((item) => ({
+        method: item.method,
+        count: Number(item.count),
+        total: Number(item.total),
       })),
-      daily: dailyRaw.map((row) => ({
-        date: row.date,
-        count: Number(row.count),
-        total: Number(row.total),
+      daily: (row?.daily ?? []).map((item) => ({
+        date: item.date,
+        count: Number(item.count),
+        total: Number(item.total),
       })),
     };
   }

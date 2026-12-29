@@ -1,0 +1,2248 @@
+{
+  "info": {
+    "_postman_id": "b3a9c8e2-7410-4c62-9f4e-5d81e2c1a001",
+    "name": "BengkelKu API",
+    "description": "Template testing lengkap untuk seluruh endpoint REST API BengkelKu (NestJS + Prisma).\n\nCara pakai:\n1. Import file collection ini dan environment `BengkelKu_Local.postman_environment.json`.\n2. Pastikan server berjalan (`npm run dev --workspace=@bengkelku/api`) dan seed Owner sudah dijalankan (`npx prisma db seed`).\n3. Jalankan request `02. Auth -> Login (Owner)` terlebih dahulu untuk mendapatkan JWT token otomatis ke variabel `{{accessToken}}`.\n4. Bisa dijalankan satu per satu maupun otomatis berurutan lewat **Collection Runner**.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api"
+    },
+    {
+      "key": "ownerEmail",
+      "value": "owner@bengkelku.id"
+    },
+    {
+      "key": "ownerPassword",
+      "value": "Password123!"
+    },
+    {
+      "key": "kasirEmail",
+      "value": "kasir.test@bengkelku.id"
+    },
+    {
+      "key": "kasirPassword",
+      "value": "Rahasia123!"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "kasirToken",
+      "value": ""
+    },
+    {
+      "key": "ownerId",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "categoryId",
+      "value": ""
+    },
+    {
+      "key": "categoryName",
+      "value": "Oli & Pelumas"
+    },
+    {
+      "key": "tempCategoryId",
+      "value": ""
+    },
+    {
+      "key": "tempCategoryName",
+      "value": "Kategori Sementara"
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "productCode",
+      "value": "OLI-001"
+    },
+    {
+      "key": "transactionId",
+      "value": ""
+    },
+    {
+      "key": "transactionNumber",
+      "value": ""
+    },
+    {
+      "key": "cancelTransactionId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "cancelIdempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "startDate",
+      "value": "2026-12-01"
+    },
+    {
+      "key": "endDate",
+      "value": "2026-12-31"
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Health",
+      "description": "Cek kesehatan aplikasi dan koneksi database (Public).",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Cek status aplikasi dan koneksi database. Endpoint bersifat Public (tanpa token).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Database up & status ok', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('status', 'ok');",
+                  "  pm.expect(json.data).to.have.property('database', 'up');",
+                  "  pm.expect(json.data).to.have.property('timestamp');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02. Auth",
+      "description": "Autentikasi JWT dan profil pengguna yang sedang login.",
+      "item": [
+        {
+          "name": "Login (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login akun Owner default hasil `prisma db seed`. Token otomatis disimpan ke `{{accessToken}}` untuk seluruh request lain.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan accessToken & profil OWNER', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('accessToken');",
+                  "  pm.expect(json.data.user).to.have.property('role', 'OWNER');",
+                  "  saveVar('accessToken', json.data.accessToken);",
+                  "  saveVar('ownerId', json.data.user.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Current Profile (Me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Ambil profil pengguna yang sedang login (tanpa passwordHash). Akses: Owner & Kasir."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Profil valid tanpa passwordHash', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('email');",
+                  "  pm.expect(json.data).to.have.property('role');",
+                  "  pm.expect(json.data).to.not.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03. Users (Owner)",
+      "description": "Manajemen akun pegawai Kasir. Seluruh endpoint khusus Owner.",
+      "item": [
+        {
+          "name": "Create Kasir",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "description": "Buat akun Kasir baru (role selalu KASIR). Pre-request script otomatis membuat email unik agar tidak konflik saat dijalankan ulang.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Budi Santoso\",\n  \"email\": \"{{kasirEmail}}\",\n  \"password\": \"{{kasirPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "const uniqueEmail = 'kasir.' + Date.now() + '@bengkelku.id';",
+                  "saveVar('kasirEmail', uniqueEmail);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Akun KASIR berhasil dibuat', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('role', 'KASIR');",
+                  "  pm.expect(json.data).to.have.property('isActive', true);",
+                  "  pm.expect(json.data).to.not.have.property('passwordHash');",
+                  "  saveVar('userId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Nomor halaman (min 1)",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Jumlah per halaman (1-100)",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "Budi",
+                  "description": "Cari nama atau email",
+                  "disabled": true
+                },
+                {
+                  "key": "isActive",
+                  "value": "true",
+                  "description": "Filter aktif (true / false)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Daftar pegawai dengan paginasi, pencarian, dan filter status aktif. Aktifkan query param opsional di tab Params sesuai kebutuhan."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan array data dan meta paginasi', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta).to.include.keys('page', 'limit', 'total', 'totalPages');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}"
+              ]
+            },
+            "description": "Ubah nama, reset password (min 8 karakter), atau ubah status aktif pegawai. Ubah `isActive` ke `false` untuk menonaktifkan akun (Owner tidak bisa menonaktifkan dirinya sendiri).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Budi Santoso Updated\",\n  \"password\": \"{{kasirPassword}}\",\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Nama pegawai diperbarui', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('name', 'Budi Santoso Updated');",
+                  "  pm.expect(json.data).to.have.property('isActive', true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login (Kasir) - Simpan kasirToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login menggunakan akun Kasir yang baru dibuat. Token disimpan ke `{{kasirToken}}` (tidak menimpa `{{accessToken}}` milik Owner).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{kasirEmail}}\",\n  \"password\": \"{{kasirPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan accessToken & profil KASIR', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('accessToken');",
+                  "  pm.expect(json.data.user).to.have.property('role', 'KASIR');",
+                  "  saveVar('kasirToken', json.data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04. Categories",
+      "description": "Master kategori barang. GET untuk Owner & Kasir; POST/PATCH/DELETE khusus Owner.",
+      "item": [
+        {
+          "name": "Create Category",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories"
+              ]
+            },
+            "description": "Tambah kategori baru (Owner). ID otomatis disimpan ke `{{categoryId}}` untuk dipakai di modul Products.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{categoryName}}\",\n  \"description\": \"Berbagai jenis oli mesin dan gardan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "saveVar('categoryName', 'Oli & Pelumas ' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Kategori berhasil dibuat', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('name');",
+                  "  saveVar('categoryId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Category (Untuk Test Delete)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories"
+              ]
+            },
+            "description": "Membuat kategori sementara yang tidak dipakai produk agar endpoint `DELETE /api/categories/:id` dapat dites tanpa mengganggu `{{categoryId}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{tempCategoryName}}\",\n  \"description\": \"Kategori sementara untuk uji hapus\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "saveVar('tempCategoryName', 'Kategori Temp ' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Temp category ID tersimpan', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  saveVar('tempCategoryId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Categories",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories"
+              ]
+            },
+            "description": "Daftar seluruh kategori diurutkan berdasarkan nama. Akses: Owner & Kasir."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan array kategori', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Category",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/categories/{{categoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories",
+                "{{categoryId}}"
+              ]
+            },
+            "description": "Ubah nama atau deskripsi kategori (Owner).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Oli mesin motor, mobil, dan pelumas gardan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Deskripsi kategori diperbarui', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data.description).to.eql('Oli mesin motor, mobil, dan pelumas gardan');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete Category",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/categories/{{tempCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories",
+                "{{tempCategoryId}}"
+              ]
+            },
+            "description": "Hapus kategori yang tidak dipakai oleh barang mana pun (Owner). Akan ditolak 409 `CATEGORY_IN_USE` jika masih dipakai barang."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Kategori berhasil dihapus', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('deleted', true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05. Products",
+      "description": "Master suku cadang/barang. Field `purchasePrice` disembunyikan untuk peran KASIR.",
+      "item": [
+        {
+          "name": "Create Product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products"
+              ]
+            },
+            "description": "Tambah barang baru (Owner). Jika `initialStock > 0`, sistem otomatis mencatat movement `MASUK`. ID disimpan ke `{{productId}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{productCode}}\",\n  \"name\": \"Oli Mesin Yamalube 1L\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"brand\": \"Yamalube\",\n  \"purchasePrice\": 35000,\n  \"sellingPrice\": 45000,\n  \"unit\": \"botol\",\n  \"minimumStock\": 5,\n  \"initialStock\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "const code = 'OLI-' + String(Date.now()).slice(-6);",
+                  "saveVar('productCode', code);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Produk berhasil dibuat dengan stok awal 10', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('stockQuantity', 10);",
+                  "  pm.expect(json.data).to.have.property('purchasePrice', 35000);",
+                  "  pm.expect(json.data).to.have.property('stockStatus', 'TERSEDIA');",
+                  "  saveVar('productId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/products?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Nomor halaman (min 1)",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Jumlah per halaman (1-100)",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "Yamalube",
+                  "description": "Cari nama atau kode barang",
+                  "disabled": true
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{categoryId}}",
+                  "description": "Filter UUID kategori",
+                  "disabled": true
+                },
+                {
+                  "key": "stockStatus",
+                  "value": "ALL",
+                  "description": "Filter status stok: ALL | LOW | OUT | AVAILABLE",
+                  "disabled": true
+                },
+                {
+                  "key": "isActive",
+                  "value": "true",
+                  "description": "Filter barang aktif (default: true)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Daftar barang dengan pencarian, filter kategori, filter status stok (`ALL`, `LOW`, `OUT`, `AVAILABLE`), filter `isActive`, dan paginasi."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan array produk & meta', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta).to.include.keys('page', 'limit', 'total', 'totalPages');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Low Stock Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/products/low-stock?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "low-stock"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Nomor halaman",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Jumlah per halaman (1-100)",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Daftar barang aktif dengan stok <= minimumStock, diurutkan dari stok terendah. Akses: Owner & Kasir."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan daftar stok menipis/habis', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta).to.include.keys('page', 'limit', 'total', 'totalPages');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Product Detail (Owner)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Detail barang sebagai Owner (field `purchasePrice` ditampilkan)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Owner melihat purchasePrice', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('purchasePrice');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Product Detail (Kasir - Tanpa purchasePrice)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Detail barang sebagai Kasir (memakai `{{kasirToken}}`). Memverifikasi field `purchasePrice` disembunyikan.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{kasirToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Kasir tidak melihat purchasePrice', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.not.have.property('purchasePrice');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Product",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Ubah data atau nonaktifkan barang (Owner). Catatan: `stockQuantity` dan `initialStock` ditolak pada endpoint ini (gunakan modul Stock).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Oli Mesin Yamalube 1L Synthetic\",\n  \"sellingPrice\": 48000,\n  \"minimumStock\": 5,\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Harga jual dan nama diperbarui', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('sellingPrice', 48000);",
+                  "  pm.expect(json.data).to.have.property('name', 'Oli Mesin Yamalube 1L Synthetic');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06. Stock",
+      "description": "Pencatatan barang masuk, riwayat pergerakan stok, dan penyesuaian stok fisik.",
+      "item": [
+        {
+          "name": "Stock In (Barang Masuk)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/stock-in",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "stock-in"
+              ]
+            },
+            "description": "Catat barang masuk (Owner & Kasir). Menambah stok barang dan mencatat movement bertipe `MASUK`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 10,\n  \"unitCost\": 35000,\n  \"notes\": \"Restock dari distributor A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Movement MASUK tercatat', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('movementType', 'MASUK');",
+                  "  pm.expect(json.data).to.have.property('quantityChange', 10);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Stock Movements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/stock-movements?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "stock-movements"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Nomor halaman",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Jumlah per halaman (1-100)",
+                  "disabled": false
+                },
+                {
+                  "key": "productId",
+                  "value": "{{productId}}",
+                  "description": "Filter UUID barang",
+                  "disabled": true
+                },
+                {
+                  "key": "movementType",
+                  "value": "MASUK",
+                  "description": "MASUK | JUAL | BATAL | PENYESUAIAN",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "{{startDate}}",
+                  "description": "Tanggal mulai (YYYY-MM-DD, WIB)",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "{{endDate}}",
+                  "description": "Tanggal akhir (YYYY-MM-DD, WIB)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Riwayat pergerakan stok dengan filter `productId`, `movementType` (`MASUK`, `JUAL`, `BATAL`, `PENYESUAIAN`), dan rentang tanggal WIB (`YYYY-MM-DD`)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan daftar riwayat stok & meta', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta).to.include.keys('page', 'limit', 'total', 'totalPages');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock Adjustment (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/stock-adjustments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "stock-adjustments"
+              ]
+            },
+            "description": "Penyesuaian stok hasil stock opname (khusus Owner). Field `notes` wajib diisi.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"newQuantity\": 15,\n  \"notes\": \"Hasil stock opname bulanan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Movement PENYESUAIAN tercatat dengan stockAfter = 15', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('movementType', 'PENYESUAIAN');",
+                  "  pm.expect(json.data).to.have.property('stockAfter', 15);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07. Transactions",
+      "description": "Transaksi penjualan (atomik & idempotent via header `Idempotency-Key`), riwayat, detail, dan pembatalan transaksi.",
+      "item": [
+        {
+          "name": "Create Transaction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}",
+                "type": "text",
+                "description": "UUID unik per percobaan checkout"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "Buat transaksi penjualan baru (Owner & Kasir). Wajib header `Idempotency-Key` berformat UUID. Pre-request script otomatis membuat UUID baru ke `{{idempotencyKey}}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"discount\": 5000,\n  \"paymentMethod\": \"TUNAI\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "const uuid = pm.variables.replaceIn('{{$guid}}');",
+                  "saveVar('idempotencyKey', uuid);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Transaksi SELESAI tersimpan & ID disimpan', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('transactionNumber');",
+                  "  pm.expect(json.data).to.have.property('status', 'SELESAI');",
+                  "  pm.expect(json.data.items).to.be.an('array').and.have.lengthOf(1);",
+                  "  saveVar('transactionId', json.data.id);",
+                  "  saveVar('transactionNumber', json.data.transactionNumber);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replay Transaction (Idempotency Test)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}",
+                "type": "text",
+                "description": "Memakai ulang Idempotency-Key dari request sebelumnya"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "Mengirim ulang `POST /api/transactions` dengan `{{idempotencyKey}}` yang sama. Harus mengembalikan HTTP 200 dengan header `Idempotent-Replayed: true` dan ID transaksi yang sama.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2\n    }\n  ],\n  \"discount\": 5000,\n  \"paymentMethod\": \"TUNAI\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200 (Idempotent Replay)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Header Idempotent-Replayed bernilai true', () => {",
+                  "  pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.eql('true');",
+                  "});",
+                  "pm.test('Mengembalikan transaksi yang sama', () => {",
+                  "  const json = pm.response.json();",
+                  "  const expectedId = pm.environment.get('transactionId') || pm.collectionVariables.get('transactionId');",
+                  "  pm.expect(json.data.id).to.eql(expectedId);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Transactions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/transactions?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Nomor halaman",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Jumlah per halaman (1-100)",
+                  "disabled": false
+                },
+                {
+                  "key": "search",
+                  "value": "{{transactionNumber}}",
+                  "description": "Cari nomor transaksi (sebagian/lengkap)",
+                  "disabled": true
+                },
+                {
+                  "key": "startDate",
+                  "value": "{{startDate}}",
+                  "description": "Tanggal mulai (YYYY-MM-DD, WIB)",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "{{endDate}}",
+                  "description": "Tanggal akhir (YYYY-MM-DD, WIB)",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "SELESAI",
+                  "description": "SELESAI | DIBATALKAN",
+                  "disabled": true
+                },
+                {
+                  "key": "paymentMethod",
+                  "value": "TUNAI",
+                  "description": "TUNAI | TRANSFER | QRIS",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Riwayat transaksi dengan filter nomor transaksi, rentang tanggal WIB, status (`SELESAI`, `DIBATALKAN`), dan metode bayar (`TUNAI`, `TRANSFER`, `QRIS`)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan daftar transaksi & meta', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta).to.include.keys('page', 'limit', 'total', 'totalPages');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Transaction Detail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{transactionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{transactionId}}"
+              ]
+            },
+            "description": "Detail transaksi beserta rincian barang, pencatat, dan info pembatalan."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Detail transaksi lengkap', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "  pm.expect(json.data).to.have.property('createdBy');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Transaction (Untuk Test Cancel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{cancelIdempotencyKey}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "Membuat transaksi kedua (pembayaran QRIS) khusus untuk menguji pembatalan agar transaksi pertama tetap berstatus `SELESAI` untuk Dashboard & Reports.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"discount\": 0,\n  \"paymentMethod\": \"QRIS\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "const uuid = pm.variables.replaceIn('{{$guid}}');",
+                  "saveVar('cancelIdempotencyKey', uuid);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function saveVar(key, val) {",
+                  "  pm.collectionVariables.set(key, val);",
+                  "  if (pm.environment && pm.environment.name) {",
+                  "    pm.environment.set(key, val);",
+                  "  }",
+                  "}",
+                  "pm.test('Status code 201', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('cancelTransactionId tersimpan', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  saveVar('cancelTransactionId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel Transaction (Owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{cancelTransactionId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{cancelTransactionId}}",
+                "cancel"
+              ]
+            },
+            "description": "Batalkan transaksi (khusus Owner). Alasan (`reason`) wajib minimal 5 karakter. Stok barang otomatis dikembalikan dan tercatat sebagai movement `BATAL`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Pelanggan salah memilih barang\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Status berubah menjadi DIBATALKAN', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('status', 'DIBATALKAN');",
+                  "  pm.expect(json.data).to.have.property('cancelReason', 'Pelanggan salah memilih barang');",
+                  "  pm.expect(json.data.cancelledBy).to.be.an('object');",
+                  "  pm.expect(json.data.cancelledAt).to.not.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08. Dashboard",
+      "description": "Ringkasan operasional bengkel hari ini (WIB).",
+      "item": [
+        {
+          "name": "Get Dashboard Summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard"
+              ]
+            },
+            "description": "Ringkasan dashboard hari ini (WIB): pendapatan, jumlah transaksi, jumlah barang aktif, stok menipis/habis, barang terlaris 7 hari, dan aktivitas terbaru. Akses: Owner & Kasir."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Struktur ringkasan dashboard lengkap', () => {",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d).to.include.keys(",
+                  "    'todayRevenue',",
+                  "    'todayTransactionCount',",
+                  "    'activeProductCount',",
+                  "    'lowStockCount',",
+                  "    'outOfStockCount',",
+                  "    'lowStockItems',",
+                  "    'topProducts',",
+                  "    'recentActivities'",
+                  "  );",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09. Reports (Owner)",
+      "description": "Laporan penjualan, barang terlaris, dan pergerakan stok (khusus Owner). Mendukung `period`: `TODAY`, `LAST_7_DAYS`, `THIS_MONTH`, `CUSTOM` (wajib `startDate` & `endDate` format `YYYY-MM-DD`).",
+      "item": [
+        {
+          "name": "Sales Report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/sales?period=TODAY",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "sales"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "TODAY",
+                  "description": "TODAY | LAST_7_DAYS | THIS_MONTH | CUSTOM",
+                  "disabled": false
+                },
+                {
+                  "key": "startDate",
+                  "value": "{{startDate}}",
+                  "description": "Wajib jika period=CUSTOM (YYYY-MM-DD)",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "{{endDate}}",
+                  "description": "Wajib jika period=CUSTOM (YYYY-MM-DD)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Laporan penjualan berdasarkan rentang tanggal WIB (Owner). Ubah `period=CUSTOM` dan aktifkan `startDate` & `endDate` untuk rentang kustom."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Struktur laporan penjualan lengkap', () => {",
+                  "  const d = pm.response.json().data;",
+                  "  pm.expect(d).to.include.keys('summary', 'byPaymentMethod', 'daily');",
+                  "  pm.expect(d.summary).to.include.keys(",
+                  "    'transactionCount',",
+                  "    'totalSales',",
+                  "    'totalDiscount',",
+                  "    'cancelledCount',",
+                  "    'cancelledAmount'",
+                  "  );",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Top Products Report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/top-products?period=LAST_7_DAYS&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "top-products"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "LAST_7_DAYS",
+                  "description": "TODAY | LAST_7_DAYS | THIS_MONTH | CUSTOM",
+                  "disabled": false
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Jumlah maksimal produk (1-50, default 10)",
+                  "disabled": false
+                },
+                {
+                  "key": "startDate",
+                  "value": "{{startDate}}",
+                  "description": "Wajib jika period=CUSTOM (YYYY-MM-DD)",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "{{endDate}}",
+                  "description": "Wajib jika period=CUSTOM (YYYY-MM-DD)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Laporan barang terlaris berdasarkan jumlah terjual & omzet (Owner)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan array top products', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock Report",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/stock?period=THIS_MONTH",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "stock"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "THIS_MONTH",
+                  "description": "TODAY | LAST_7_DAYS | THIS_MONTH | CUSTOM",
+                  "disabled": false
+                },
+                {
+                  "key": "startDate",
+                  "value": "{{startDate}}",
+                  "description": "Wajib jika period=CUSTOM (YYYY-MM-DD)",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "{{endDate}}",
+                  "description": "Wajib jika period=CUSTOM (YYYY-MM-DD)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Laporan stok aktif serta total masuk (`qtyIn`) dan keluar (`qtyOut`) pada periode terpilih (Owner)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Mengembalikan array laporan stok', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10. Negative & RBAC Tests",
+      "description": "Pengujian skenario error, validasi, autentikasi, dan pembatasan peran (Owner vs Kasir).",
+      "item": [
+        {
+          "name": "Unauthorized - Tanpa Token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Mengakses endpoint terproteksi tanpa Bearer token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 401', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Error code UNAUTHORIZED', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('code', 'UNAUTHORIZED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Password Salah (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Login dengan password salah.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"SalahPassword999!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 401', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Error code INVALID_CREDENTIALS', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('code', 'INVALID_CREDENTIALS');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RBAC - Kasir Coba Tambah Kategori (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories"
+              ]
+            },
+            "description": "Memastikan Kasir ditolak saat mengakses endpoint khusus Owner.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{kasirToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Kategori Ditolak\",\n  \"description\": \"Harusnya ditolak 403\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 403', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Error code FORBIDDEN', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('code', 'FORBIDDEN');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Transaction - Tanpa Idempotency-Key (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ]
+            },
+            "description": "Memastikan pembuatan transaksi tanpa header `Idempotency-Key` ditolak.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"discount\": 0,\n  \"paymentMethod\": \"TUNAI\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 400', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Error code IDEMPOTENCY_KEY_REQUIRED', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('code', 'IDEMPOTENCY_KEY_REQUIRED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel Transaction - Sudah Dibatalkan (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions/{{cancelTransactionId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions",
+                "{{cancelTransactionId}}",
+                "cancel"
+              ]
+            },
+            "description": "Memastikan transaksi yang sudah dibatalkan tidak bisa dibatalkan kedua kalinya.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Mencoba batalkan ulang transaksi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 409', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('Error code TRANSACTION_ALREADY_CANCELLED', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('code', 'TRANSACTION_ALREADY_CANCELLED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete Category - Masih Dipakai Produk (409)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/categories/{{categoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "categories",
+                "{{categoryId}}"
+              ]
+            },
+            "description": "Memastikan kategori yang masih dipakai oleh produk ditolak saat dihapus."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code 409', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('Error code CATEGORY_IN_USE', () => {",
+                  "  pm.expect(pm.response.json()).to.have.property('code', 'CATEGORY_IN_USE');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

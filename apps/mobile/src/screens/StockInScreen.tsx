@@ -157,7 +157,7 @@ export function StockInScreen() {
       void queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({
-        queryKey: ['dashboard-weekly-sales'],
+        queryKey: ['reports-sales'],
       });
     },
     onError: (err) => {

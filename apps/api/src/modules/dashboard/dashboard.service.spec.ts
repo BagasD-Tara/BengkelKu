@@ -1,46 +1,16 @@
-import { MovementType, TransactionStatus } from '@prisma/client';
+import { TransactionStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DashboardService } from './dashboard.service';
-
-const MINIMUM_STOCK_FIELD_REF = Symbol('product.fields.minimumStock');
 
 describe('DashboardService', () => {
   let service: DashboardService;
   let prismaMock: {
-    transaction: {
-      aggregate: jest.Mock;
-      findMany: jest.Mock;
-    };
-    product: {
-      count: jest.Mock;
-      findMany: jest.Mock;
-      fields: {
-        minimumStock: typeof MINIMUM_STOCK_FIELD_REF;
-      };
-    };
-    stockMovement: {
-      findMany: jest.Mock;
-    };
     $queryRaw: jest.Mock;
   };
 
   beforeEach(() => {
     jest.useFakeTimers();
     prismaMock = {
-      transaction: {
-        aggregate: jest.fn(),
-        findMany: jest.fn(),
-      },
-      product: {
-        count: jest.fn(),
-        findMany: jest.fn(),
-        fields: {
-          minimumStock: MINIMUM_STOCK_FIELD_REF,
-        },
-      },
-      stockMovement: {
-        findMany: jest.fn(),
-      },
       $queryRaw: jest.fn(),
     };
     service = new DashboardService(prismaMock as unknown as PrismaService);
@@ -50,65 +20,66 @@ describe('DashboardService', () => {
     jest.useRealTimers();
   });
 
-  it('returns complete dashboard summary using WIB day and 7-day boundaries', async () => {
+  it('returns complete dashboard summary using single CTE query with WIB day and 7-day boundaries', async () => {
     // 2026-12-05 11:00:00 WIB
     jest.setSystemTime(new Date('2026-12-05T04:00:00.000Z'));
 
-    prismaMock.transaction.aggregate.mockResolvedValue({
-      _sum: { totalAmount: 245000 },
-      _count: { _all: 3 },
-    });
-    prismaMock.product.count
-      .mockResolvedValueOnce(25) // activeProductCount
-      .mockResolvedValueOnce(4) // lowStockCount
-      .mockResolvedValueOnce(2); // outOfStockCount
-    prismaMock.product.findMany.mockResolvedValue([
-      {
-        id: 'prod-out',
-        code: 'BUS-001',
-        name: 'Busi NGK Iridium',
-        stockQuantity: 0,
-        minimumStock: 5,
-      },
-      {
-        id: 'prod-low',
-        code: 'OLI-001',
-        name: 'Oli Mesin Yamalube 1L',
-        stockQuantity: 3,
-        minimumStock: 5,
-      },
-    ]);
     prismaMock.$queryRaw.mockResolvedValue([
       {
-        productId: 'prod-low',
-        name: 'Oli Mesin Yamalube 1L',
-        totalQuantity: BigInt(18),
-      },
-      {
-        productId: 'prod-out',
-        name: 'Busi NGK Iridium',
-        totalQuantity: BigInt(9),
-      },
-    ]);
-    prismaMock.transaction.findMany.mockResolvedValue([
-      {
-        transactionNumber: 'TRX-20261205-000012',
-        totalAmount: 80000,
-        status: TransactionStatus.SELESAI,
-        transactionDate: new Date('2026-12-05T03:15:00.000Z'),
-      },
-      {
-        transactionNumber: 'TRX-20261205-000011',
-        totalAmount: 45000,
-        status: TransactionStatus.DIBATALKAN,
-        transactionDate: new Date('2026-12-05T02:00:00.000Z'),
-      },
-    ]);
-    prismaMock.stockMovement.findMany.mockResolvedValue([
-      {
-        quantityChange: 10,
-        createdAt: new Date('2026-12-05T02:30:00.000Z'),
-        product: { name: 'Oli Mesin Yamalube 1L' },
+        todayRevenue: BigInt(245000),
+        todayTransactionCount: BigInt(3),
+        activeProductCount: BigInt(25),
+        lowStockCount: BigInt(4),
+        outOfStockCount: BigInt(2),
+        lowStockItems: [
+          {
+            id: 'prod-out',
+            code: 'BUS-001',
+            name: 'Busi NGK Iridium',
+            stockQuantity: 0,
+            minimumStock: 5,
+          },
+          {
+            id: 'prod-low',
+            code: 'OLI-001',
+            name: 'Oli Mesin Yamalube 1L',
+            stockQuantity: 3,
+            minimumStock: 5,
+          },
+        ],
+        topProducts: [
+          {
+            productId: 'prod-low',
+            name: 'Oli Mesin Yamalube 1L',
+            totalQuantity: 18,
+          },
+          {
+            productId: 'prod-out',
+            name: 'Busi NGK Iridium',
+            totalQuantity: 9,
+          },
+        ],
+        recentTransactions: [
+          {
+            transactionNumber: 'TRX-20261205-000012',
+            totalAmount: 80000,
+            status: TransactionStatus.SELESAI,
+            at: '2026-12-05T03:15:00.000Z',
+          },
+          {
+            transactionNumber: 'TRX-20261205-000011',
+            totalAmount: 45000,
+            status: TransactionStatus.DIBATALKAN,
+            at: '2026-12-05T02:00:00.000Z',
+          },
+        ],
+        recentStockIns: [
+          {
+            quantityChange: 10,
+            at: '2026-12-05T02:30:00.000Z',
+            productName: 'Oli Mesin Yamalube 1L',
+          },
+        ],
       },
     ]);
 
@@ -118,73 +89,24 @@ describe('DashboardService', () => {
     const expectedTodayEnd = new Date('2026-12-05T16:59:59.999Z');
     const expectedSevenDaysStart = new Date('2026-11-28T17:00:00.000Z');
 
-    expect(prismaMock.transaction.aggregate).toHaveBeenCalledWith({
-      where: {
-        status: TransactionStatus.SELESAI,
-        transactionDate: { gte: expectedTodayStart, lte: expectedTodayEnd },
-      },
-      _sum: { totalAmount: true },
-      _count: { _all: true },
-    });
-
-    expect(prismaMock.product.count).toHaveBeenNthCalledWith(1, {
-      where: { isActive: true },
-    });
-    expect(prismaMock.product.count).toHaveBeenNthCalledWith(2, {
-      where: {
-        isActive: true,
-        AND: [
-          { stockQuantity: { gt: 0 } },
-          { stockQuantity: { lte: MINIMUM_STOCK_FIELD_REF } },
-        ],
-      },
-    });
-    expect(prismaMock.product.count).toHaveBeenNthCalledWith(3, {
-      where: { isActive: true, stockQuantity: 0 },
-    });
-
-    expect(prismaMock.product.findMany).toHaveBeenCalledWith({
-      where: {
-        isActive: true,
-        stockQuantity: { lte: MINIMUM_STOCK_FIELD_REF },
-      },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        stockQuantity: true,
-        minimumStock: true,
-      },
-      orderBy: [{ stockQuantity: 'asc' }, { name: 'asc' }],
-      take: 10,
-    });
-
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
     const rawCall = prismaMock.$queryRaw.mock.calls[0];
     const sqlStrings = rawCall[0] as TemplateStringsArray;
     const rawValues = rawCall.slice(1);
-    expect(sqlStrings.join(' ')).toContain("t.status = 'SELESAI'");
-    expect(rawValues).toEqual([expectedSevenDaysStart, expectedTodayEnd, 5]);
-
-    expect(prismaMock.transaction.findMany).toHaveBeenCalledWith({
-      orderBy: { transactionDate: 'desc' },
-      take: 10,
-      select: {
-        transactionNumber: true,
-        totalAmount: true,
-        status: true,
-        transactionDate: true,
-      },
-    });
-    expect(prismaMock.stockMovement.findMany).toHaveBeenCalledWith({
-      where: { movementType: MovementType.MASUK },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-      select: {
-        quantityChange: true,
-        createdAt: true,
-        product: { select: { name: true } },
-      },
-    });
+    const sql = sqlStrings.join(' ');
+    expect(sql).toContain("status = 'SELESAI'");
+    expect(sql).toContain("t.status = 'SELESAI'");
+    expect(sql).toContain("sm.movement_type = 'MASUK'");
+    expect(rawValues).toEqual([
+      expectedTodayStart,
+      expectedTodayEnd,
+      10,
+      expectedSevenDaysStart,
+      expectedTodayEnd,
+      5,
+      10,
+      10,
+    ]);
 
     expect(summary).toEqual({
       todayRevenue: 245000,
@@ -246,50 +168,39 @@ describe('DashboardService', () => {
     // 2026-12-05T17:30:00.000Z = 2026-12-06 00:30:00 WIB
     jest.setSystemTime(new Date('2026-12-05T17:30:00.000Z'));
 
-    prismaMock.transaction.aggregate.mockResolvedValue({
-      _sum: { totalAmount: null },
-      _count: { _all: 0 },
-    });
-    prismaMock.product.count.mockResolvedValue(0);
-    prismaMock.product.findMany.mockResolvedValue([]);
-    prismaMock.$queryRaw.mockResolvedValue([]);
-    prismaMock.transaction.findMany.mockResolvedValue([]);
-    prismaMock.stockMovement.findMany.mockResolvedValue([]);
+    prismaMock.$queryRaw.mockResolvedValue([
+      {
+        todayRevenue: BigInt(0),
+        todayTransactionCount: BigInt(0),
+        activeProductCount: BigInt(0),
+        lowStockCount: BigInt(0),
+        outOfStockCount: BigInt(0),
+        lowStockItems: [],
+        topProducts: [],
+        recentTransactions: [],
+        recentStockIns: [],
+      },
+    ]);
 
     await service.getSummary();
 
-    expect(prismaMock.transaction.aggregate).toHaveBeenCalledWith({
-      where: {
-        status: TransactionStatus.SELESAI,
-        transactionDate: {
-          gte: new Date('2026-12-05T17:00:00.000Z'), // 2026-12-06 00:00:00.000 WIB
-          lte: new Date('2026-12-06T16:59:59.999Z'), // 2026-12-06 23:59:59.999 WIB
-        },
-      },
-      _sum: { totalAmount: true },
-      _count: { _all: true },
-    });
-
     const rawValues = prismaMock.$queryRaw.mock.calls[0].slice(1);
     expect(rawValues).toEqual([
+      new Date('2026-12-05T17:00:00.000Z'), // 2026-12-06 00:00:00.000 WIB
+      new Date('2026-12-06T16:59:59.999Z'), // 2026-12-06 23:59:59.999 WIB
+      10,
       new Date('2026-11-29T17:00:00.000Z'), // 2026-11-30 00:00:00.000 WIB (7 WIB days: Nov 30..Dec 6)
       new Date('2026-12-06T16:59:59.999Z'),
       5,
+      10,
+      10,
     ]);
   });
 
   it('returns zero defaults and empty arrays when there is no data yet', async () => {
     jest.setSystemTime(new Date('2026-12-05T04:00:00.000Z'));
 
-    prismaMock.transaction.aggregate.mockResolvedValue({
-      _sum: { totalAmount: null },
-      _count: { _all: 0 },
-    });
-    prismaMock.product.count.mockResolvedValue(0);
-    prismaMock.product.findMany.mockResolvedValue([]);
     prismaMock.$queryRaw.mockResolvedValue([]);
-    prismaMock.transaction.findMany.mockResolvedValue([]);
-    prismaMock.stockMovement.findMany.mockResolvedValue([]);
 
     const summary = await service.getSummary();
 
@@ -308,36 +219,28 @@ describe('DashboardService', () => {
   it('merges transactions and stock-ins, sorts newest first, and caps recentActivities at 10', async () => {
     jest.setSystemTime(new Date('2026-12-05T05:00:00.000Z'));
 
-    prismaMock.transaction.aggregate.mockResolvedValue({
-      _sum: { totalAmount: 0 },
-      _count: { _all: 0 },
-    });
-    prismaMock.product.count.mockResolvedValue(0);
-    prismaMock.product.findMany.mockResolvedValue([]);
-    prismaMock.$queryRaw.mockResolvedValue([]);
-
-    // 7 transactions at odd minutes (13, 11, 9, 7, 5, 3, 1)
-    prismaMock.transaction.findMany.mockResolvedValue(
-      [13, 11, 9, 7, 5, 3, 1].map((min, idx) => ({
-        transactionNumber: `TRX-20261205-00000${7 - idx}`,
-        totalAmount: 10000 * (idx + 1),
-        status: TransactionStatus.SELESAI,
-        transactionDate: new Date(
-          `2026-12-05T04:${String(min).padStart(2, '0')}:00.000Z`,
-        ),
-      })),
-    );
-
-    // 7 stock-ins at even minutes (14, 12, 10, 8, 6, 4, 2)
-    prismaMock.stockMovement.findMany.mockResolvedValue(
-      [14, 12, 10, 8, 6, 4, 2].map((min, idx) => ({
-        quantityChange: idx + 1,
-        createdAt: new Date(
-          `2026-12-05T04:${String(min).padStart(2, '0')}:00.000Z`,
-        ),
-        product: { name: `Produk ${idx + 1}` },
-      })),
-    );
+    prismaMock.$queryRaw.mockResolvedValue([
+      {
+        todayRevenue: BigInt(0),
+        todayTransactionCount: BigInt(0),
+        activeProductCount: BigInt(0),
+        lowStockCount: BigInt(0),
+        outOfStockCount: BigInt(0),
+        lowStockItems: [],
+        topProducts: [],
+        recentTransactions: [13, 11, 9, 7, 5, 3, 1].map((min, idx) => ({
+          transactionNumber: `TRX-20261205-00000${7 - idx}`,
+          totalAmount: 10000 * (idx + 1),
+          status: TransactionStatus.SELESAI,
+          at: `2026-12-05T04:${String(min).padStart(2, '0')}:00.000Z`,
+        })),
+        recentStockIns: [14, 12, 10, 8, 6, 4, 2].map((min, idx) => ({
+          quantityChange: idx + 1,
+          at: `2026-12-05T04:${String(min).padStart(2, '0')}:00.000Z`,
+          productName: `Produk ${idx + 1}`,
+        })),
+      },
+    ]);
 
     const summary = await service.getSummary();
 

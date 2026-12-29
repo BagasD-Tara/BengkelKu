@@ -656,9 +656,55 @@ describe('Dashboard HTTP flow (GET /api/dashboard)', () => {
             return [{ seq: BigInt(sequenceCounter) }];
           }
 
-          // Top products SQL aggregation (last 7 WIB days, status SELESAI, top N)
-          const [start, end, limitRaw] = values as [Date, Date, number];
-          const limit = Number(limitRaw ?? 5);
+          // Combined dashboard CTE query
+          const [
+            todayStart,
+            todayEnd,
+            lowStockLimitRaw,
+            sevenDaysStart,
+            sevenDaysEnd,
+            topProductsLimitRaw,
+            recentTxLimitRaw,
+            recentStockLimitRaw,
+          ] = values as [Date, Date, number, Date, Date, number, number, number];
+
+          const allTransactions = Array.from(transactionsStore.values());
+          const todayCompleted = allTransactions.filter(
+            (t) =>
+              t.status === TransactionStatus.SELESAI &&
+              t.transactionDate.getTime() >= todayStart.getTime() &&
+              t.transactionDate.getTime() <= todayEnd.getTime(),
+          );
+          const todayRevenue = todayCompleted.reduce(
+            (acc, t) => acc + t.totalAmount,
+            0,
+          );
+
+          const activeProducts = Array.from(productsStore.values()).filter(
+            (p) => p.isActive,
+          );
+          const lowStockCount = activeProducts.filter(
+            (p) => p.stockQuantity > 0 && p.stockQuantity <= p.minimumStock,
+          ).length;
+          const outOfStockCount = activeProducts.filter(
+            (p) => p.stockQuantity === 0,
+          ).length;
+          const lowStockItems = activeProducts
+            .filter((p) => p.stockQuantity <= p.minimumStock)
+            .sort(
+              (a, b) =>
+                a.stockQuantity - b.stockQuantity ||
+                a.name.localeCompare(b.name),
+            )
+            .slice(0, Number(lowStockLimitRaw ?? 10))
+            .map((p) => ({
+              id: p.id,
+              code: p.code,
+              name: p.name,
+              stockQuantity: p.stockQuantity,
+              minimumStock: p.minimumStock,
+            }));
+
           const grouped = new Map<
             string,
             {
@@ -669,11 +715,11 @@ describe('Dashboard HTTP flow (GET /api/dashboard)', () => {
             }
           >();
 
-          for (const trx of transactionsStore.values()) {
+          for (const trx of allTransactions) {
             if (trx.status !== TransactionStatus.SELESAI) continue;
             if (
-              trx.transactionDate.getTime() < start.getTime() ||
-              trx.transactionDate.getTime() > end.getTime()
+              trx.transactionDate.getTime() < sevenDaysStart.getTime() ||
+              trx.transactionDate.getTime() > sevenDaysEnd.getTime()
             ) {
               continue;
             }
@@ -692,19 +738,56 @@ describe('Dashboard HTTP flow (GET /api/dashboard)', () => {
             }
           }
 
-          return Array.from(grouped.values())
+          const topProducts = Array.from(grouped.values())
             .sort(
               (a, b) =>
                 b.totalQuantity - a.totalQuantity ||
                 b.totalRevenue - a.totalRevenue ||
                 a.name.localeCompare(b.name),
             )
-            .slice(0, limit)
+            .slice(0, Number(topProductsLimitRaw ?? 5))
             .map((row) => ({
               productId: row.productId,
               name: row.name,
-              totalQuantity: BigInt(row.totalQuantity),
+              totalQuantity: row.totalQuantity,
             }));
+
+          const recentTransactions = [...allTransactions]
+            .sort(
+              (a, b) =>
+                b.transactionDate.getTime() - a.transactionDate.getTime(),
+            )
+            .slice(0, Number(recentTxLimitRaw ?? 10))
+            .map((t) => ({
+              transactionNumber: t.transactionNumber,
+              totalAmount: t.totalAmount,
+              status: t.status,
+              at: t.transactionDate.toISOString(),
+            }));
+
+          const recentStockIns = movementsStore
+            .filter((m) => m.movementType === MovementType.MASUK)
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+            .slice(0, Number(recentStockLimitRaw ?? 10))
+            .map((m) => ({
+              quantityChange: m.quantityChange,
+              at: m.createdAt.toISOString(),
+              productName: productsStore.get(m.productId)?.name ?? '',
+            }));
+
+          return [
+            {
+              todayRevenue: BigInt(todayRevenue),
+              todayTransactionCount: BigInt(todayCompleted.length),
+              activeProductCount: BigInt(activeProducts.length),
+              lowStockCount: BigInt(lowStockCount),
+              outOfStockCount: BigInt(outOfStockCount),
+              lowStockItems,
+              topProducts,
+              recentTransactions,
+              recentStockIns,
+            },
+          ];
         },
       ),
       $transaction: jest.fn(

@@ -9,7 +9,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
@@ -22,6 +21,11 @@ import { MOCK_ACCOUNTS } from '../mocks/mockData';
 import { RootStackParamList } from '../navigation/types';
 import { colors, radius, spacing, typography } from '../theme/tokens';
 import { getFriendlyErrorMessage } from '../utils/error';
+import {
+  deleteStorageItem,
+  getStorageItem,
+  setStorageItem,
+} from '../utils/storage';
 
 const REMEMBERED_EMAIL_KEY = 'bengkelku_remembered_email';
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -38,13 +42,9 @@ export function LoginScreen() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      try {
-        const saved = await SecureStore.getItemAsync(REMEMBERED_EMAIL_KEY);
-        if (mounted && saved) {
-          setEmail(saved);
-        }
-      } catch {
-        // Abaikan jika gagal membaca email tersimpan
+      const saved = await getStorageItem(REMEMBERED_EMAIL_KEY);
+      if (mounted && saved) {
+        setEmail(saved);
       }
     })();
     return () => {
@@ -71,9 +71,9 @@ export function LoginScreen() {
     try {
       await login({ email: targetEmail, password: targetPassword });
       if (rememberEmail) {
-        await SecureStore.setItemAsync(REMEMBERED_EMAIL_KEY, targetEmail);
+        await setStorageItem(REMEMBERED_EMAIL_KEY, targetEmail);
       } else {
-        await SecureStore.deleteItemAsync(REMEMBERED_EMAIL_KEY);
+        await deleteStorageItem(REMEMBERED_EMAIL_KEY);
       }
     } catch (err) {
       setErrorMessage(

@@ -35,7 +35,19 @@ BengkelKu/
   - Perhitungan batas hari laporan dan dashboard menggunakan zona waktu **WIB (UTC+7)**.
 
 ### Mobile (`apps/mobile`)
-- Dibangun dengan **React Native + Expo (~52.0)**, `@tanstack/react-query`, dan `expo-secure-store` (saat ini masih berupa kerangka awal).
+- Dibangun dengan **React Native + Expo (`~58.1.0`)**, **React Navigation** (bottom tabs & native stack), **`@tanstack/react-query`**, dan **`expo-secure-store`** (dengan fallback `localStorage` untuk platform web).
+- Mendukung **Expo Web** (`react-dom`, `react-native-web`, `@expo/metro-runtime`) dan dilengkapi aset aplikasi (`assets/icon.png`, `assets/splash.png`) serta metadata di `apps/mobile/app.json`.
+
+---
+
+## Fitur Utama
+
+1. **Autentikasi & Hak Akses Berbasis Peran (`Owner` & `Kasir`)**: Login JWT, pengecekan sesi otomatis, remember email, dan pembatasan akses menu/endpoint per peran.
+2. **Manajemen Pegawai (`Owner`)**: Daftar pegawai, tambah akun Kasir, ubah data, reset kata sandi, serta aktif/nonaktifkan akun.
+3. **Katalog Barang & Kategori**: Kelola kategori barang bengkel motor, CRUD produk, pencarian, filter kategori/status stok (`Stok Aman`, `Menipis`, `Habis`), serta detail barang.
+4. **Manajemen Stok**: Pencatatan barang masuk, riwayat pergerakan stok, dan penyesuaian stok bercatatan (`Owner`).
+5. **Transaksi Kasir (POS)**: Keranjang penjualan, diskon per transaksi, metode bayar (`Tunai`, `Transfer`, `QRIS`), pencegahan duplikasi (`Idempotency-Key`), riwayat transaksi, detail transaksi, dan pembatalan transaksi yang mengembalikan stok (`Owner`).
+6. **Dashboard & Laporan**: Ringkasan penjualan hari ini (WIB), grafik penjualan 7 hari, daftar stok menipis/habis, barang terlaris, aktivitas terbaru, serta laporan penjualan, barang terlaris, dan stok (`Owner`).
 
 ---
 
@@ -90,8 +102,25 @@ Kecuali endpoint bertanda **Public**, seluruh endpoint membutuhkan header `Autho
   - 9 modul (`health`, `auth`, `users`, `categories`, `products`, `stock`, `transactions`, `dashboard`, `reports`) beserta controller, service, dan DTO validasinya.
 - **Unit Test**:
   - File spec pengujian untuk `auth.service`, `categories.service`, `products.service`, `transactions.service`, `all-exceptions.filter`, dan `response.interceptor`.
-- **Kerangka Aplikasi Mobile**:
-  - Setup awal proyek Expo / React Native di `apps/mobile` (`App.tsx`, `package.json`, `.env.example`). Pengembangan UI dan integrasi API mobile masih dalam tahap selanjutnya.
+- **Aplikasi Mobile (`apps/mobile`)**:
+  - Implementasi seluruh layar MVP: Login, Dashboard (ringkasan & grafik mingguan), Barang & Detail/Form Barang, Kategori, Catat Barang Masuk, Kasir (POS), Riwayat & Detail Transaksi, Laporan (Penjualan, Terlaris, Stok), Kelola Pegawai, dan Profil.
+  - Pusat notifikasi stok menipis/habis di header aplikasi, manajemen cache dengan TanStack Query, penyimpanan token aman di native dengan fallback web, serta dukungan build Expo Web.
+  - Metadata aplikasi (`apps/mobile/app.json`) serta aset `icon.png` dan `splash.png`.
+- **Seed Data Demo**:
+  - Skrip `apps/api/prisma/seed.js` menyediakan akun demo Owner & Kasir, 12 kategori barang bengkel motor, 10 produk contoh beserta riwayat stok awal, dan 6 transaksi contoh (bersifat *idempotent*).
+
+---
+
+## Akun Demo
+
+Akun default hasil `npx prisma db seed` (untuk environment backend):
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| **Owner** | `owner@bengkelku.id` | `Password123!` |
+| **Kasir** | `kasir@bengkelku.id` | `Password123!` |
+
+*(Untuk mode mock lokal dengan `EXPO_PUBLIC_USE_MOCK=true`, gunakan `owner@bengkelku.id` atau `kasir@bengkelku.id` dengan password `password123`.)*
 
 ---
 
@@ -127,11 +156,12 @@ cp apps/mobile/.env.example apps/mobile/.env
 ```
 
 ### 3. Setup Database (Prisma)
-Masuk ke direktori `apps/api`, lalu generate Prisma Client dan terapkan migrasi ke database:
+Masuk ke direktori `apps/api`, lalu generate Prisma Client, terapkan migrasi ke database, dan jalankan seed akun Owner awal:
 ```bash
 cd apps/api
 npx prisma generate
 npx prisma migrate deploy
+npx prisma db seed
 ```
 > Setelah migrasi berhasil, jalankan isi file `apps/api/prisma/sql/constraints_and_rls.sql` melalui SQL Editor Supabase untuk mengaktifkan `CHECK` constraint, sequence nomor transaksi, dan Row Level Security (RLS).
 
