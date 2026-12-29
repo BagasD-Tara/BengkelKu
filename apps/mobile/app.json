@@ -3,8 +3,15 @@
     "name": "BengkelKu",
     "slug": "bengkelku",
     "version": "1.0.0",
+    "description": "Aplikasi manajemen stok suku cadang, transaksi kasir, barang masuk, dan laporan operasional bengkel motor.",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
     "android": {
       "package": "com.bengkelku.app"
     }
